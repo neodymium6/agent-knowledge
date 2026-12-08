@@ -2034,17 +2034,19 @@ fn validate_pinned_directory(directory: &PinnedDirectory) -> Result<(), QueueErr
     Ok(())
 }
 
-fn stable_file_path(handle: &File, _fallback: &Path) -> Result<PathBuf, QueueError> {
+fn stable_file_path(handle: &File, fallback: &Path) -> Result<PathBuf, QueueError> {
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::AsRawFd;
+        let _ = fallback;
         let stable = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
         fs::metadata(&stable).map_err(QueueError::Io)?;
         Ok(stable)
     }
     #[cfg(not(target_os = "linux"))]
     {
-        Ok(_fallback.to_path_buf())
+        let _ = handle;
+        Ok(fallback.to_path_buf())
     }
 }
 
