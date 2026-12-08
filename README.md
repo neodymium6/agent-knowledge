@@ -21,6 +21,11 @@ nix profile install \
 agent-knowledge --version
 ```
 
+On Apple silicon, the flake provides a native client package. From a checkout
+that includes Darwin support, run `nix build .#agent-knowledge-client`. Home
+Manager configurations can add the flake input’s
+`packages.aarch64-darwin.agent-knowledge-client` to `home.packages`.
+
 A static client-only binary is attached to each GitHub Release. Select the
 archive for `x86_64-unknown-linux-musl` or
 `aarch64-unknown-linux-musl`, then verify it with the published

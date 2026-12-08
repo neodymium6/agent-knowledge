@@ -92,7 +92,7 @@ pub struct PinnedRegularFile {
 /// A directory descriptor used as a non-escaping path-resolution root.
 #[derive(Debug)]
 pub struct PinnedDirectory {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     file: File,
 }
 
@@ -102,9 +102,9 @@ impl PinnedDirectory {
     /// # Errors
     ///
     /// Returns an error when the descriptor cannot be cloned or does not name
-    /// a directory. This capability is available only on Linux.
+    /// a directory. This capability is available on Linux and macOS.
     pub fn try_clone_from(file: &File) -> Result<Self, PinnedPathError> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             let file = file.try_clone().map_err(PinnedPathError::Io)?;
             if !file.metadata().map_err(PinnedPathError::Io)?.is_dir() {
@@ -112,7 +112,7 @@ impl PinnedDirectory {
             }
             Ok(Self { file })
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = file;
             Err(PinnedPathError::UnsupportedPlatform)
@@ -124,13 +124,13 @@ impl PinnedDirectory {
     /// # Errors
     ///
     /// Returns an error when the descriptor cannot be cloned. This capability
-    /// is available only on Linux.
+    /// is available on Linux and macOS.
     pub fn try_clone_file(&self) -> Result<File, PinnedPathError> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             self.file.try_clone().map_err(PinnedPathError::Io)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             Err(PinnedPathError::UnsupportedPlatform)
         }
@@ -141,16 +141,16 @@ impl PinnedDirectory {
     /// # Errors
     ///
     /// Returns an error for I/O failures or a non-directory target. This
-    /// capability is available only on the initial Linux deployment target.
+    /// capability is available on Linux and macOS.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PinnedPathError> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             use std::os::unix::fs::OpenOptionsExt;
 
             let file = OpenOptions::new()
                 .read(true)
                 .custom_flags(
-                    nix::libc::O_PATH
+                    directory_access_flag().bits()
                         | nix::libc::O_DIRECTORY
                         | nix::libc::O_NOFOLLOW
                         | nix::libc::O_CLOEXEC,
@@ -168,7 +168,7 @@ impl PinnedDirectory {
             }
             Ok(Self { file })
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = path;
             Err(PinnedPathError::UnsupportedPlatform)
@@ -202,14 +202,18 @@ impl PinnedDirectory {
                 Err(error) => Err(PinnedPathError::Io(error.into())),
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        {
+            self.open_regular_beneath_with_openat(path.as_ref())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = path;
             Err(PinnedPathError::UnsupportedPlatform)
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn open_regular_beneath_with_openat(
         &self,
         path: &Path,
@@ -229,7 +233,10 @@ impl PinnedDirectory {
                 directory = openat(
                     &directory,
                     name,
-                    OFlag::O_PATH | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                    directory_access_flag()
+                        | OFlag::O_DIRECTORY
+                        | OFlag::O_NOFOLLOW
+                        | OFlag::O_CLOEXEC,
                     Mode::empty(),
                 )
                 .map_err(|error| PinnedPathError::Io(error.into()))?;
@@ -249,6 +256,16 @@ impl PinnedDirectory {
 }
 
 #[cfg(target_os = "linux")]
+fn directory_access_flag() -> nix::fcntl::OFlag {
+    nix::fcntl::OFlag::O_PATH
+}
+
+#[cfg(target_os = "macos")]
+fn directory_access_flag() -> nix::fcntl::OFlag {
+    nix::fcntl::OFlag::O_RDONLY
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn validate_beneath_path(path: &Path) -> Result<(), PinnedPathError> {
     if path.is_absolute() {
         return Err(PinnedPathError::InvalidRelativePath);
@@ -266,7 +283,7 @@ fn validate_beneath_path(path: &Path) -> Result<(), PinnedPathError> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn pinned_regular_file(file: File) -> Result<PinnedRegularFile, PinnedPathError> {
     let metadata = file.metadata().map_err(PinnedPathError::Io)?;
     if !metadata.is_file() {
@@ -275,6 +292,7 @@ fn pinned_regular_file(file: File) -> Result<PinnedRegularFile, PinnedPathError>
     Ok(PinnedRegularFile {
         file,
         length: metadata.len(),
+        #[cfg(target_os = "linux")]
         _anchor: None,
     })
 }
@@ -506,7 +524,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("symlink target must be removed: {error}"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn beneath_open_rejects_a_symbolic_link_in_a_parent_component() {
         use std::os::unix::fs::symlink;
@@ -530,7 +548,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("outside fixture must be removed: {error}"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn openat_fallback_is_contained_and_reports_directory_types() {
         use std::os::unix::fs::symlink;

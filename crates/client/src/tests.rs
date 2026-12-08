@@ -495,7 +495,7 @@ fn rejects_a_same_length_change_before_network_output() {
     ));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn rejects_a_payload_path_replaced_by_a_symbolic_link() {
     use std::os::unix::fs::symlink;
@@ -521,7 +521,7 @@ fn rejects_a_payload_path_replaced_by_a_symbolic_link() {
     ));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn rejects_a_payload_parent_replaced_by_a_symbolic_link() {
     use std::os::unix::fs::symlink;

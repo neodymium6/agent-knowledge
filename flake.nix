@@ -64,12 +64,13 @@
         x86_64-linux = "x86_64-unknown-linux-musl";
         aarch64-linux = "aarch64-unknown-linux-musl";
       };
-      staticClientPackageFor =
+      clientPackageFor =
         system:
         let
           pkgs = pkgsFor.${system};
+          rustPlatform = if pkgs.stdenv.isDarwin then pkgs.rustPlatform else pkgs.pkgsStatic.rustPlatform;
         in
-        pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+        rustPlatform.buildRustPackage {
           pname = "agent-knowledge-client";
           version = projectVersion;
 
@@ -106,14 +107,14 @@
             description = "Portable SSH client for Agent Knowledge";
             license = pkgs.lib.licenses.asl20;
             mainProgram = "agent-knowledge-client";
-            platforms = linuxSystems;
+            platforms = systems;
           };
         };
       clientMcpPackageFor =
         system:
         let
           pkgs = pkgsFor.${system};
-          client = staticClientPackageFor system;
+          client = clientPackageFor system;
         in
         pkgs.runCommand "agent-knowledge-client-mcp-${projectVersion}"
           {
@@ -133,7 +134,7 @@
         system:
         let
           pkgs = pkgsFor.${system};
-          package = staticClientPackageFor system;
+          package = clientPackageFor system;
           archiveRoot = "agent-knowledge-client-v${projectVersion}-${clientRustTarget.${system}}";
         in
         pkgs.runCommand "${archiveRoot}.tar.gz"
@@ -664,25 +665,29 @@
         }
       );
 
-      packages = forLinuxSystems (system: rec {
-        agent-knowledge = packageFor system;
-        agent-knowledge-client = staticClientPackageFor system;
-        client-mcp-container-image = clientMcpContainerImageFor system;
-        client-release-archive = clientReleaseArchiveFor system;
-        gateway-container-image = gatewayContainerImageFor system;
-        kubernetes-e2e-client = unwrappedPackageFor system;
-        openssh-gateway-package = opensshGatewayPackageFor system;
-        openssh-gateway-container-image = opensshGatewayContainerImageFor system;
-        kubernetes-e2e-quartz-container-image = kubernetesE2eQuartzContainerImageFor system;
-        storage-bootstrap-container-image = storageBootstrapContainerImageFor system;
-        queue-ingress-container-image = queueIngressContainerImageFor system;
-        systemd-e2e = import ./deploy/systemd/nixos-e2e.nix {
-          pkgs = pkgsFor.${system};
-          package = agent-knowledge;
+      packages =
+        forLinuxSystems (system: rec {
+          agent-knowledge = packageFor system;
+          agent-knowledge-client = clientPackageFor system;
+          client-mcp-container-image = clientMcpContainerImageFor system;
+          client-release-archive = clientReleaseArchiveFor system;
+          gateway-container-image = gatewayContainerImageFor system;
+          kubernetes-e2e-client = unwrappedPackageFor system;
+          openssh-gateway-package = opensshGatewayPackageFor system;
+          openssh-gateway-container-image = opensshGatewayContainerImageFor system;
+          kubernetes-e2e-quartz-container-image = kubernetesE2eQuartzContainerImageFor system;
+          storage-bootstrap-container-image = storageBootstrapContainerImageFor system;
+          queue-ingress-container-image = queueIngressContainerImageFor system;
+          systemd-e2e = import ./deploy/systemd/nixos-e2e.nix {
+            pkgs = pkgsFor.${system};
+            package = agent-knowledge;
+          };
+          worker-container-image = workerContainerImageFor system;
+          default = agent-knowledge;
+        })
+        // {
+          aarch64-darwin.agent-knowledge-client = clientPackageFor "aarch64-darwin";
         };
-        worker-container-image = workerContainerImageFor system;
-        default = agent-knowledge;
-      });
 
       apps = forLinuxSystems (system: rec {
         agent-knowledge = {
@@ -692,7 +697,7 @@
         };
         agent-knowledge-client = {
           type = "app";
-          program = "${staticClientPackageFor system}/bin/agent-knowledge-client";
+          program = "${clientPackageFor system}/bin/agent-knowledge-client";
           meta.description = "Run the Agent Knowledge client";
         };
         default = agent-knowledge;
@@ -751,7 +756,7 @@
           package = package;
           client-static =
             let
-              client = staticClientPackageFor system;
+              client = clientPackageFor system;
             in
             pkgs.runCommand "check-agent-knowledge-client-static"
               {
